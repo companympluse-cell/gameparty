@@ -1,0 +1,44 @@
+name: Build Game Party
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      V: 4.3-stable
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/game/game.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: game
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare project
+        run: |
+          unzip -o '*.zip'
+          wget -q -O game/font.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/lalezar/Lalezar-Regular.ttf
+      - name: Get Godot
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/$V
+          wget -q $BASE/Godot_v${V}_linux.x86_64.zip $BASE/Godot_v${V}_export_templates.tpz
+          unzip -q Godot_v${V}_linux.x86_64.zip
+          sudo mv Godot_v${V}_linux.x86_64 /usr/local/bin/godot
+          T=$HOME/.local/share/godot/export_templates/4.3.stable
+          mkdir -p $T
+          unzip -q -j Godot_v${V}_export_templates.tpz -d $T
+          mkdir -p $HOME/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > $HOME/.config/godot/editor_settings-4.3.tres
+      - name: Test the game
+        run: |
+          godot --headless --path game --import
+          timeout 300 godot --headless --path game --quit-after 600 2>&1 | tee test.log
+          if grep -E "SCRIPT ERROR|Parse Error" test.log; then exit 1; fi
+      - name: Export APK
+        run: |
+          godot --headless --path game --export-debug Android "$PWD/GameParty.apk"
+          test -s GameParty.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameParty-APK
+          path: GameParty.apk
